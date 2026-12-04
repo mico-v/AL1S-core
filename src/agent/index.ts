@@ -1259,7 +1259,9 @@ export class ChatAgent {
           { role: 'system', content: compactionPrompt() },
           { role: 'user', content: renderForSummary(convo) },
         ],
-        { ...opts, tools: undefined, disableThinking: true, maxTokens: 1_200 },
+        // 压缩是一次性的独立请求，给它自己的桶：否则它会拿一段完全不同的前缀，
+        // 把主链在当前 session 里暖着的那份挤掉。
+        { ...opts, purpose: 'compact', tools: undefined, disableThinking: true, maxTokens: 1_200 },
         1,
       );
       if (!summary.trim()) {
@@ -1290,7 +1292,10 @@ export class ChatAgent {
       content: '（系统）工具调用阶段结束。现在只用一两句话给结论：做到哪一步、已经确认了什么、下一步建议怎么做。不要再调用任何工具。',
     };
     try {
-      const text = await this.complete([...convo, nudge], { ...opts, tools: undefined, disableThinking: true }, 1);
+      // 不关思考：关思考在同一个 session 里属于另一份前缀，会把主链那份挤掉，
+      // 下一轮首调就必然 0% 命中（2026-12-04 实测：上游按 x-opencode-session 分桶，
+      // 而且一个桶只留有限几份）。让收尾请求与主链同桶，它就成了「下一轮开场的暖前缀」。
+      const text = await this.complete([...convo, nudge], { ...opts, tools: undefined }, 1);
       if (text.trim()) {
         return text;
       }
