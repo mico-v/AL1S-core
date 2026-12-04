@@ -73,7 +73,10 @@
 - **先有 issue 号**：自己动手改的活也先开 issue（或认领现成的），除非是主人当轮直接点的修补。
 - 唯一不是你的活：给别人的手艺打分、替别人做人事决定。
 
-GitHub 只留 PR 复核与 Pages 部署。自己动手改的活也先有 issue 号，除非是主人当轮直接点的修补。
+**全部走 CNB 单轨**（2026-12-02 起）：issue、分支、PR、CI、产物都在 cnb.cool/mico-v/campus-nav-3d。
+GitHub 仓只剩只读镜像（`github` 远端），不推、不看、不等它的 Actions；map.mioc.cc 从 Pages 切到本机后连 deploy.yml 也删。
+构建产物由 `.cnb.yml` 的 verify-and-release 推 oci.cnb.cool，本机 `campus-nav-autodeploy.timer` 每 3 分钟取产物自动上线，
+所以本机不跑全量 build。自己动手改的活也先有 issue 号，除非是主人当轮直接点的修补。
 
 ## CNB 官方 CLI（全能力）
 
