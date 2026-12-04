@@ -61,12 +61,18 @@ const median = (values: number[]): number => {
 };
 const turnFirst: number[] = [];
 const turnRest: number[] = [];
+/** 间隔在上游缓存 TTL 以内（≈5 分钟）的首调 —— 只有这个数能判前缀稳定性。 */
+const turnFresh: number[] = [];
+const FRESH_GAP_MS = 300_000;
 let previous: CallRecord | undefined;
 for (const record of chatCalls) {
   const gap = previous ? Date.parse(record.at) - Date.parse(previous.at) : Number.POSITIVE_INFINITY;
   const sameChat = previous?.conversationId === record.conversationId;
   if (!previous || !sameChat || gap > 60_000) {
     turnFirst.push(record.cacheRate);
+    if (gap <= FRESH_GAP_MS) {
+      turnFresh.push(record.cacheRate);
+    }
   } else {
     turnRest.push(record.cacheRate);
   }
@@ -77,8 +83,19 @@ console.log(
     `回合内 p50 ${pct(median(turnRest))}（${turnRest.length} 次）   ` +
     `零缓存 ${pct(turnFirst.filter((v) => v < 0.05).length / Math.max(1, turnFirst.length))}`,
 );
-if (median(turnFirst) < 0.9) {
-  console.log('提示：首调命中偏低 —— system 里可能又放进了会变的内容（记录本/目标/时间/工作区状态）。');
+console.log(
+  `          其中间隔≤5 分钟的首调 p50 ${pct(median(turnFresh))}（${turnFresh.length} 次）`,
+);
+if (turnFresh.length >= 3 && median(turnFresh) < 0.9) {
+  console.log(
+    '提示：5 分钟内的首调命中偏低 —— 先查 session 分桶（用途 / 思考开关是不是被挤到同一个桶），'
+      + '再查 system 里是不是又放了会变的内容。',
+  );
+} else if (turnFresh.length < 3 && median(turnFirst) < 0.9) {
+  console.log(
+    '提示：首调样本多数间隔超过 5 分钟 —— 上游前缀缓存约 5 分钟过期（2026-12-04 实测：4.5 分钟命中 0.98、'
+      + '7 分钟全冷），这种「冷」不是退化，不用改代码。',
+  );
 }
 
 function groupBy(pick: (record: CallRecord) => string): Map<string, CallRecord[]> {
