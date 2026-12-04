@@ -231,7 +231,9 @@ export function readAgentConfig(env: NodeJS.ProcessEnv): AgentConfig {
       // 全量测试/构建是 CI 的活：默认拦，别让它在 1.6G 机器上跑 167 秒的单测
       localHeavy: parseHeavyMode(env.AGENT_LOCAL_HEAVY),
     },
-    toolRounds: Number(env.AGENT_TOOL_ROUNDS ?? 40) || 40,
+    // 40 轮对「探索型」的活不够：2026-12-04 实测它有 4 个回合都用光 40 轮还在读文件，
+    // 每轮切一半反而更贵（工具结果被瘦身、下一轮又从头摸）。真正的门是下面的时间预算。
+    toolRounds: Number(env.AGENT_TOOL_ROUNDS ?? 60) || 60,
     // 5 分钟一刀切会把活切成两半（2026-11-19 日志：14~19 轮必然撞墙），
     // 配上进度播报之后可以放心放宽到 8 分钟。
     turnBudgetMs: Number(env.AGENT_TURN_BUDGET_MS ?? 480_000) || 480_000,
@@ -2261,10 +2263,12 @@ export class ChatAgent {
       parts.push(
         `## 工作区\n\n${this.workspace.describe()}\n` +
           '动作顺序：先 repo_status 看清现状 → 读相关文件 → 改 → 跑测试 → 按时张提交 → 推分支开 PR。main 不直推。\n\n' +
-          '怎么用工具（回合有预算，往返次数就是预帚）：\n' +
-          '· 一条 run_command 里用 && / ; 把多条命令串起来（看状态 + 读文件 + 跑测试一次干完），别一条一条试 —— 每次往返都要重新过一遍模型。\n' +
+          '怎么用工具（回合有预算，往返次数就是预算）：\n' +
+          '· 探路用 read_file / grep_files / list_dir，不要用 run_command 跑 cat/sed/grep/ls —— 同样的活前者一次拿全，后者要来回好几次。\n' +
+          '· 非要用 run_command，就一条里用 && / ; 把多条命令串起来（看状态 + 读几个文件 + 跑定向测试一次干完），别一条一条试 —— 每次往返都要重新过一遍模型。\n' +
+          '· 一次把能拿的信息拿够：读文件就带起止行一次读完要的段，别一段一段挤；已经看过的不要再读一遍。\n' +
           '· 输出先收敛再读：长日志用 head / tail / grep -c，别把整份 npm test 回显抱进上下文。\n' +
-          '· 要反复看的东西先落到文件里，下次用 sed -n 取片段，不要重复整文输出。\n' +
+          '· 要反复看的东西先落到文件里，下次用带行号的读法取片段。\n' +
           '· 一轮只推一片，推完当场 goal_step 标 done，不要攒到最后一起记。',
       );
     }

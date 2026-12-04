@@ -18,7 +18,7 @@ import { GroupMemory, applyProfileChanges, readNewRecordsFrom } from '../agent/m
 import { parseBraveHtml, parseHtmlText, renderHits as renderWebHits, renderPage } from '../agent/web.js';
 import { blockingWindow, renderQuota } from '../agent/quota.js';
 import { QuoteResolver } from '../agent/quote.js';
-import { buildRequestBody, quotaPauseFrom, reviewOptions } from '../agent/llm.js';
+import { buildRequestBody, quotaPauseFrom, reviewOptions, sessionIdFor } from '../agent/llm.js';
 import { parseNativeToolCalls } from '../agent/dsml.js';
 import { PERSONA, resolvePersona } from '../agent/persona.js';
 import { capabilitiesFor, resolveTier, GUEST_CAPS, OWNER_CAPS } from '../agent/policy.js';
@@ -994,8 +994,21 @@ async function main(): Promise<void> {
   check('不带 tools 就不发', !('tools' in thinkOn));
   check('maxTokens 为 0 不设上限', !('max_tokens' in thinkOn));
   check('maxTokens 有值才发', JSON.parse(buildRequestBody(msg, { ...llmBase, maxTokens: 300 })).max_tokens === 300);
-  check('工具轮数默认 40', readAgentConfig({} as NodeJS.ProcessEnv).toolRounds === 40);
+  check('工具轮数默认 60', readAgentConfig({} as NodeJS.ProcessEnv).toolRounds === 60);
   check('工具轮数可配', readAgentConfig({ AGENT_TOOL_ROUNDS: '80' } as NodeJS.ProcessEnv).toolRounds === 80);
+  // 缓存分桶：同一群里开/关思考、以及别的用途，不能落在同一个 session 上（否则互相挤掉前缀）
+  check(
+    '聊天按群与思考开关分桶',
+    sessionIdFor('chat', 'G1', true) !== sessionIdFor('chat', 'G1', false) &&
+      sessionIdFor('chat', 'G1', true) !== sessionIdFor('chat', 'G2', true) &&
+      sessionIdFor('chat', 'G1', true).includes(':chat:G1:on'),
+  );
+  check(
+    '辅助调用走自己的桶',
+    sessionIdFor('review', 'G1') !== sessionIdFor('chat', 'G1', false) &&
+      sessionIdFor('caption', 'G1') !== sessionIdFor('digest', 'G1'),
+  );
+  check('辅助桶不随群变', sessionIdFor('review', 'G1') === sessionIdFor('review', 'G2'));
   check('时间预算默认 8 分钟', readAgentConfig({} as NodeJS.ProcessEnv).turnBudgetMs === 480_000);
   check('时间预算可配', readAgentConfig({ AGENT_TURN_BUDGET_MS: '600000' } as NodeJS.ProcessEnv).turnBudgetMs === 600_000);
 

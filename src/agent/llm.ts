@@ -14,6 +14,20 @@ import { buildRecord, recordCall } from './telemetry.js';
 /** opencode-go 要求带上会话标识，否则拒收请求（MissingSessionID）。 */
 const PROCESS_SESSION_ID = randomUUID();
 
+/**
+ * 会话标识不只是「必填字段」—— 上游的前缀缓存是按它分桶的（2026-12-04 实测）。
+ *
+ * 一个 session 只留有限几份前缀：同一个 session 里换用途、或者同一个群里一会儿开思考
+ * 一会儿关思考，都会把主链那份前缀挤掉，下一轮首调直接 0% 命中（账本连着三天首调 0.0%）。
+ * 所以分桶靠三维：用途 + 群 + 思考开关 —— 内容相同的前缀在各自桶里各自暖着，互不挤。
+ */
+export function sessionIdFor(purpose: string | undefined, conversationId?: string, thinking = true): string {
+  if (!purpose || purpose === 'chat') {
+    return `${PROCESS_SESSION_ID}:chat:${conversationId ?? 'direct'}:${thinking ? 'on' : 'off'}`;
+  }
+  return `${PROCESS_SESSION_ID}:${purpose}`;
+}
+
 // 本机没有全局 IPv6：解析器偶尔把 AAAA 排前面，Node 的 fetch 直接 ETIMEDOUT
 // （账本里就是一条「fetch failed」）。放在这里而不是 index.ts：
 // agent-try / agent-learn / agent-daily 这些脚本不经过主入口，也得同样对待。
@@ -66,7 +80,7 @@ export interface LlmOptions {
   temperature?: number;
   maxTokens?: number;
   timeoutMs?: number;
-  /** opencode-go 的会话标识；不传则用进程级 UUID。 */
+  /** opencode-go 的会话标识；不传则按用途与群自动分桶（见 sessionIdFor）。 */
   sessionId?: string;
   /**
    * 关掉推理（deepseek-v4.1-flash 是推理模型）。
@@ -240,7 +254,8 @@ export async function chatCompleteRaw(
         headers: {
           'content-type': 'application/json',
           authorization: `Bearer ${opts.apiKey}`,
-          'x-opencode-session': opts.sessionId ?? PROCESS_SESSION_ID,
+          'x-opencode-session':
+            opts.sessionId ?? sessionIdFor(opts.purpose, opts.conversationId, opts.disableThinking !== true),
         },
         body,
         signal: controller.signal,
